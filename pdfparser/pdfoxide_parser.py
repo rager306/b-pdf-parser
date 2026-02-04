@@ -13,6 +13,38 @@ from pdf_oxide import PdfDocument
 from pdfparser.utils import extract_metadata, extract_summary_totals, extract_transactions
 
 
+def preprocess_text(text: str) -> str:
+    """
+    Preprocess extracted text to handle common PDF extraction artifacts.
+
+    Specifically handles "smashed" text where columns are concatenated without
+    spacing due to draw-order extraction.
+
+    Args:
+        text: Raw extracted text
+
+    Returns:
+        Cleaned text with proper spacing/newlines
+    """
+    import re
+
+    # Handle smashed amounts: "100.00200.00" -> "100.00\n200.00"
+    # Matches US format (dot decimal) followed immediately by a digit or comma
+    us_pattern = re.compile(r"(\.\d{2})([\d,])")
+
+    # Matches Indonesian format (comma decimal) followed immediately by a digit or dot
+    id_pattern = re.compile(r"(\,\d{2})([\d.])")
+
+    # Apply substitutions twice to handle chains (e.g., A B C -> A\nB C -> A\nB\nC)
+    text = us_pattern.sub(r"\1\n\2", text)
+    text = us_pattern.sub(r"\1\n\2", text)
+
+    text = id_pattern.sub(r"\1\n\2", text)
+    text = id_pattern.sub(r"\1\n\2", text)
+
+    return text
+
+
 def parse_pdf_pdfoxide(path: str) -> Dict[str, Any]:
     """
     Parse Indonesian bank statement PDF using pdf_oxide.
@@ -71,6 +103,10 @@ def parse_pdf_pdfoxide(path: str) -> Dict[str, Any]:
         for page_num in range(page_count):
             page_text = doc.extract_text(page_num)  # type: ignore[attr-defined] or ""
             all_text += page_text + "\n"
+
+        # Preprocess text to handle smashed columns
+        all_text = preprocess_text(all_text)
+
         transactions = extract_transactions(all_text)
 
         # Extract summary totals and add to metadata
